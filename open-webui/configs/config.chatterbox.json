@@ -1,17 +1,17 @@
 {
   "audio": {
-		"tts": {
-			"openai": {
-				"api_base_url": "http://chatterbox:8004",
-				"api_key": "sk-dummy-key"
-			},
-			"engine": "openai",
-			"model": "chatterbox-${HARBOR_CHATTERBOX_ENGINE}",
-			"voice": "default"
-		},
-		"stt": {
-			"engine": "",
-			"model": "whisper-1"
-		}
-	}
+    "tts": {
+      "openai": {
+        "api_base_url": "http://chatterbox:8004",
+        "api_key": "sk-dummy-key"
+      },
+      "engine": "openai",
+      "model": "chatterbox-${HARBOR_CHATTERBOX_ENGINE}",
+      "voice": "default"
+    },
+    "stt": {
+      "engine": "",
+      "model": "whisper-1"
+    }
+  }
 }
