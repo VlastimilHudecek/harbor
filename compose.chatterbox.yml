@@ -1,0 +1,17 @@
+services:
+  chatterbox:
+    container_name: ${HARBOR_CONTAINER_PREFIX}.chatterbox
+    image: ${HARBOR_CHATTERBOX_IMAGE}:${HARBOR_CHATTERBOX_VERSION}
+    env_file:
+      - ./.env
+      - ./chatterbox/override.env
+    ports:
+      - ${HARBOR_CHATTERBOX_HOST_PORT}:8004
+    volumes:
+      - ${HARBOR_CHATTERBOX_WORKSPACE}:/app/voices
+      - ${HARBOR_HF_CACHE}:/root/.cache/huggingface
+    environment:
+      - PYTHONUNBUFFERED=1
+      - TTS_ENGINE=${HARBOR_CHATTERBOX_ENGINE}
+    networks:
+      - harbor-network

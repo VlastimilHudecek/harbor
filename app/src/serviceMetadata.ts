@@ -133,6 +133,14 @@ export const serviceMetadata: Record<string, Partial<HarborService>> = {
         wikiUrl: `${wikiUrl}/2.3.9-Satellite:-cmdh`,
         tooltip: 'Create Linux commands from natural language, in the shell.',
     },
+    chatterbox: {
+        name: 'Chatterbox',
+        tags: [HST.backend, HST.audio],
+        projectUrl: 'https://github.com/devnen/Chatterbox-TTS-Server',
+        logo: 'https://github.com/devnen.png?size=200',
+        wikiUrl: `${wikiUrl}/2.2.18-Backend-Chatterbox`,
+        tooltip: 'OpenAI-compatible TTS server using Resemble AI\'s Chatterbox model with voice cloning and natural speech generation.',
+    },
     comfyui: {
         name: 'ComfyUI',
         tags: [HST.frontend, HST.workflows, HST.image],
