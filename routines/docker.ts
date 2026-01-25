@@ -160,10 +160,42 @@ export async function resolveComposeModules(args) {
   return outModules;
 }
 
-export const whichCompose = cachedConfig({
+// Legacy compose command configuration (for backward compatibility)
+export const whichComposeLegacy = cachedConfig({
   key: 'compose.command'
 })
 
+// New container command configuration
+export const containerCommand = cachedConfig({
+  key: 'container.command'
+})
+
+// Compose up flags configuration
+export const composeUpFlags = cachedConfig({
+  key: 'compose.up.flags'
+})
+
+// Compose down flags configuration
+export const composeDownFlags = cachedConfig({
+  key: 'compose.down.flags'
+})
+
+/**
+ * Get the compose command. 
+ * Uses legacy HARBOR_COMPOSE_COMMAND if set, otherwise builds from HARBOR_CONTAINER_COMMAND.
+ */
+export async function whichCompose() {
+  const legacy = await whichComposeLegacy();
+  if (legacy && legacy.trim() !== '') {
+    return legacy;
+  }
+  const container = await containerCommand();
+  return `${container || 'docker'} compose`;
+}
+
+/**
+ * Build full compose command with arguments.
+ */
 export async function composeCommand(args) {
   return `${await whichCompose()} ${args}`;
 }
