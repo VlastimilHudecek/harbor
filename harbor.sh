@@ -2539,7 +2539,9 @@ establish_tunnel() {
         echo "Stopping all tunnels"
         local tunnel_containers=$(run_container_cmd ps -q --filter "name=cfd.tunnel")
         if [ -n "$tunnel_containers" ]; then
-            run_container_cmd stop $tunnel_containers || true
+            # Convert to array to properly handle multiple container IDs
+            local container_array=($tunnel_containers)
+            run_container_cmd stop "${container_array[@]}" || true
         fi
         exit 0
         ;;
