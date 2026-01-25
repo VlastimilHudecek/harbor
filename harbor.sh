@@ -636,7 +636,10 @@ run_up() {
     
     # Get configurable up flags
     local compose_up_flags=$(env_manager get compose.up.flags)
-    compose_up_flags="${compose_up_flags:--d --wait}"  # Default if not set
+    # Use default flags if not configured
+    if [ -z "$compose_up_flags" ]; then
+        compose_up_flags="-d --wait"
+    fi
     
     $(compose_with_options "${up_args[@]}" "${filtered_args[@]}") up $compose_up_flags
 
@@ -2534,7 +2537,10 @@ establish_tunnel() {
     case $1 in
     down | stop | d | s)
         echo "Stopping all tunnels"
-        run_container_cmd stop $(run_container_cmd ps -q --filter "name=cfd.tunnel") || true
+        local tunnel_containers=$(run_container_cmd ps -q --filter "name=cfd.tunnel")
+        if [ -n "$tunnel_containers" ]; then
+            run_container_cmd stop $tunnel_containers || true
+        fi
         exit 0
         ;;
     esac
