@@ -223,10 +223,10 @@ run_harbor_doctor() {
     fi
 
     if ! has_modern_compose; then
-        log_error "${nok} Docker Compose version is older than $desired_compose_major.$desired_compose_minor.$desired_compose_patch. Please update Docker Compose (v2)."
+        log_error "${nok} Compose version is older than $desired_compose_major.$desired_compose_minor.$desired_compose_patch. Please update compose."
         has_errors=true
     else
-        log_info "${ok} Docker Compose (v2) version is newer than $desired_compose_major.$desired_compose_minor.$desired_compose_patch"
+        log_info "${ok} Compose version is newer than $desired_compose_major.$desired_compose_minor.$desired_compose_patch"
     fi
 
     # Check if the Harbor workspace directory exists
@@ -334,7 +334,7 @@ has_modern_compose() {
         minor_version=${BASH_REMATCH[2]}
         patch_version=${BASH_REMATCH[3]}
     else
-        log_debug "Unrecognized Docker Compose version '$compose_version_raw'; skipping numeric comparison"
+        log_debug "Unrecognized Compose version '$compose_version_raw'; skipping numeric comparison"
         return 0
     fi
 
@@ -1248,7 +1248,7 @@ run_exec() {
 
         # Execute the command
         # shellcheck disable=SC2068
-        docker compose exec ${full_command[@]}
+        run_compose_cmd exec ${full_command[@]}
     else
         log_error "Service ${service_name} is not running. Please start it with 'harbor up ${service_name}' first."
         return 1
@@ -2754,7 +2754,7 @@ run_harbor_tools() {
 __anchor_service_clis=true
 
 run_gum() {
-    docker run --rm -it -e "TERM=xterm-256color" $default_gum_image "$@"
+    run_container_cmd run --rm -it -e "TERM=xterm-256color" $default_gum_image "$@"
 }
 
 run_dive() {
