@@ -171,23 +171,54 @@ show_help() {
     echo "  fixfs   - Fix file system ACLs for service volumes"
 }
 
+# ========================================================================
+# == Container Command Wrappers
+# ========================================================================
+
+# Get the configured container command (docker or podman)
+get_container_cmd() {
+    local container_cmd=$(env_manager get container.command)
+    echo "${container_cmd:-docker}"
+}
+
+# Run container command (docker/podman)
+run_container_cmd() {
+    local container_cmd=$(get_container_cmd)
+    $container_cmd "$@"
+}
+
+# Run compose command (docker compose/podman compose)  
+run_compose_cmd() {
+    local compose_cmd=$(env_manager get compose.command)
+    local container_cmd=$(get_container_cmd)
+    
+    # Use legacy HARBOR_COMPOSE_COMMAND if set, otherwise build from HARBOR_CONTAINER_COMMAND
+    if [ -n "$compose_cmd" ] && [ "$compose_cmd" != "" ]; then
+        $compose_cmd "$@"
+    else
+        $container_cmd compose "$@"
+    fi
+}
+
 run_harbor_doctor() {
     log_info "Running Harbor Doctor..."
     has_errors=false
+    
+    local container_cmd=$(get_container_cmd)
 
-    # Check if Docker is installed and running
-    if command -v docker &>/dev/null && docker info &>/dev/null; then
-        log_info "${ok} Docker is installed and running"
+    # Check if container runtime is installed and running
+    if command -v $container_cmd &>/dev/null && $container_cmd info &>/dev/null; then
+        log_info "${ok} $container_cmd is installed and running"
     else
-        log_error "${nok} Docker is not installed or not running. Please install or start Docker."
+        log_error "${nok} $container_cmd is not installed or not running. Please install or start $container_cmd."
         has_errors=true
     fi
 
-    # Check if Docker Compose (v2) is installed
-    if command -v docker &>/dev/null && docker compose version &>/dev/null; then
-        log_info "${ok} Docker Compose (v2) is installed"
+    # Check if Compose is available
+    if command -v $container_cmd &>/dev/null && $container_cmd compose version &>/dev/null; then
+        log_info "${ok} $container_cmd compose is installed"
     else
-        log_error "${nok} Docker Compose (v2) is not installed. Please install Docker Compose (v2)."
+        log_error "${nok} $container_cmd compose is not installed. Please install compose support."
         has_errors=true
     fi
 
@@ -283,16 +314,17 @@ has_rocm() {
 
 has_modern_compose() {
     local compose_version_raw
-    compose_version_raw=$(docker compose version --short 2>/dev/null | sed -e 's/-desktop//')
+    local container_cmd=$(get_container_cmd)
+    compose_version_raw=$($container_cmd compose version --short 2>/dev/null | sed -e 's/-desktop//')
 
     if [ -z "$compose_version_raw" ]; then
-        log_debug "Could not detect Docker Compose version"
+        log_debug "Could not detect Compose version"
         return 1
     fi
 
     local compose_version=${compose_version_raw#v}
     if [ "$compose_version" = "dev" ]; then
-        log_debug "Docker Compose reports version 'dev'; assuming it is modern"
+        log_debug "Compose reports version 'dev'; assuming it is modern"
         return 0
     fi
 
@@ -368,7 +400,7 @@ run_routine() {
     shift
 
     log_debug "Running routine: $routine_name"
-    docker run --rm \
+    run_container_cmd run --rm \
         -v "$harbor_home:$harbor_home" \
         -v harbor-deno-cache:/deno-dir:rw \
         -w "$harbor_home" \
@@ -506,8 +538,17 @@ compose_with_options() {
         fi
     done
 
-    # Prepare docker compose command
-    local cmd="docker compose"
+    # Prepare compose command
+    local compose_cmd=$(env_manager get compose.command)
+    local container_cmd=$(env_manager get container.command)
+    
+    # Use legacy HARBOR_COMPOSE_COMMAND if set, otherwise build from HARBOR_CONTAINER_COMMAND
+    if [ -n "$compose_cmd" ] && [ "$compose_cmd" != "" ]; then
+        local cmd="$compose_cmd"
+    else
+        local cmd="${container_cmd:-docker} compose"
+    fi
+    
     for file in "${compose_files[@]}"; do
         cmd+=" -f $file"
     done
@@ -592,7 +633,12 @@ run_up() {
     done
 
     log_debug "Running 'up' for services: ${up_args[@]} ${filtered_args[@]}"
-    $(compose_with_options "${up_args[@]}" "${filtered_args[@]}") up -d --wait
+    
+    # Get configurable up flags
+    local compose_up_flags=$(env_manager get compose.up.flags)
+    compose_up_flags="${compose_up_flags:--d --wait}"  # Default if not set
+    
+    $(compose_with_options "${up_args[@]}" "${filtered_args[@]}") up $compose_up_flags
 
     if [ "$default_autoopen" = "true" ]; then
         run_open "$default_open"
@@ -633,8 +679,11 @@ run_down() {
 
     log_debug "Matched: ${matched_services[*]}"
 
+    # Get configurable down flags
+    local compose_down_flags=$(env_manager get compose.down.flags)
+    
     matched_services_str=$(printf " %s" "${matched_services[@]}")
-    $(compose_with_options "*") down --remove-orphans --timeout 1 "$@" $matched_services_str
+    $(compose_with_options "*") down --remove-orphans --timeout 1 $compose_down_flags "$@" $matched_services_str
 }
 
 run_restart() {
@@ -822,9 +871,9 @@ run_attach() {
 
   local container_name=$(get_container_name "$service_name")
 
-  if docker ps --filter "name=$container_name" | grep -q "$container_name"; then
+  if run_container_cmd ps --filter "name=$container_name" | grep -q "$container_name"; then
         log_info "Attaching to container $container_name..."
-        docker attach "$container_name"
+        run_container_cmd attach "$container_name"
     else
         log_error "Container $container_name is not running."
         return 1
@@ -954,7 +1003,7 @@ get_service_port() {
     local port
 
     # Get list of running services
-    services=$(docker compose ps -a --services --filter "status=running")
+    services=$(run_compose_cmd ps -a --services --filter "status=running")
 
     # Check if any services are running
     if [ -z "$services" ]; then
@@ -974,7 +1023,7 @@ get_service_port() {
     fi
 
     # Get the port mapping for the service
-    if port=$(docker port "$target_name" | perl -nle 'print m{0.0.0.0:\K\d+}g' | head -n 1) && [ -n "$port" ]; then
+    if port=$(run_container_cmd port "$target_name" | perl -nle 'print m{0.0.0.0:\K\d+}g' | head -n 1) && [ -n "$port" ]; then
         echo "$port"
     else
         log_error "No port mapping found for service '$1': $port"
@@ -1023,7 +1072,7 @@ get_intra_url() {
     container_name=$(get_container_name "$service_name")
     intra_host=$container_name
 
-    if intra_port=$(docker port $container_name | awk -F'[ /]' '{print $1}' | sort -n | uniq); then
+    if intra_port=$(run_container_cmd port $container_name | awk -F'[ /]' '{print $1}' | sort -n | uniq); then
         echo "http://$intra_host:$intra_port"
         return 0
     else
@@ -1089,7 +1138,7 @@ sys_info() {
     echo "=========================="
     get_services -a
     echo "=========================="
-    docker info
+    run_container_cmd info
 }
 
 sys_open() {
@@ -1170,7 +1219,7 @@ run_exec() {
     # Parse arguments
     for arg in "$@"; do
         if [[ -z $service_name ]]; then
-            if docker compose ps --services | grep -q "^${arg}$"; then
+            if run_compose_cmd ps --services | grep -q "^${arg}$"; then
                 service_name="$arg"
                 parsing_after=true
             else
@@ -1188,7 +1237,7 @@ run_exec() {
     fi
 
     # Check if the service is running
-    if docker compose ps --services --filter "status=running" | grep -q "^${service_name}$"; then
+    if run_compose_cmd ps --services --filter "status=running" | grep -q "^${service_name}$"; then
         log_info "Service ${service_name} is running. Executing command..."
 
         # Construct the command
@@ -2413,11 +2462,11 @@ update_harbor() {
 }
 
 get_active_services() {
-    docker compose ps --format "{{.Service}}" | tr '\n' ' '
+    run_compose_cmd ps --format "{{.Service}}" | tr '\n' ' '
 }
 
 is_service_running() {
-    if docker compose ps --services --filter "status=running" | grep -q "^$1$"; then
+    if run_compose_cmd ps --services --filter "status=running" | grep -q "^$1$"; then
         return 0
     else
         return 1
@@ -2444,7 +2493,7 @@ get_services() {
     done
 
     if $is_active; then
-        local active_services=$(docker compose ps --format "{{.Service}}")
+        local active_services=$(run_compose_cmd ps --format "{{.Service}}")
 
         if [ -z "$active_services" ]; then
             log_warn "Harbor has no active services."
@@ -2485,7 +2534,7 @@ establish_tunnel() {
     case $1 in
     down | stop | d | s)
         echo "Stopping all tunnels"
-        docker stop $(docker ps -q --filter "name=cfd.tunnel") || true
+        run_container_cmd stop $(run_container_cmd ps -q --filter "name=cfd.tunnel") || true
         exit 0
         ;;
     esac
@@ -2507,13 +2556,13 @@ establish_tunnel() {
     while [ -z "$tunnel_url" ] && [ $elapsed -lt $timeout ]; do
         sleep 1
         log_info "Waiting for tunnel URL..."
-        tunnel_url=$(docker logs -n 200 $container_name 2>&1 | extract_tunnel_url) || true
+        tunnel_url=$(run_container_cmd logs -n 200 $container_name 2>&1 | extract_tunnel_url) || true
         elapsed=$((elapsed + 1))
     done
 
     if [ -z "$tunnel_url" ]; then
         log_error "Failed to obtain tunnel URL within $timeout seconds"
-        docker stop "$container_name" || true
+        run_container_cmd stop "$container_name" || true
         exit 1
     fi
 
@@ -2676,7 +2725,7 @@ run_harbor_dev() {
 
     if $use_container; then
         log_debug "running in container: $script"
-        docker run --rm \
+        run_container_cmd run --rm \
             -v "$harbor_home:$harbor_home" \
             -v harbor-deno-cache:/deno-dir:rw \
             -w "$harbor_home" \
@@ -2702,11 +2751,11 @@ run_gum() {
 
 run_dive() {
     local dive_image=wagoodman/dive
-    docker run --rm -it -v /var/run/docker.sock:/var/run/docker.sock $dive_image "$@"
+    run_container_cmd run --rm -it -v /var/run/docker.sock:/var/run/docker.sock $dive_image "$@"
 }
 
 run_av_tools() {
-    docker run --rm -it -p 6274:6274 -p 6277:6277 -v cache:/app/cache ghcr.io/av/tools:latest "$@"
+    run_container_cmd run --rm -it -p 6274:6274 -p 6277:6277 -v cache:/app/cache ghcr.io/av/tools:latest "$@"
 }
 
 run_llamacpp_command() {
